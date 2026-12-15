@@ -28,7 +28,7 @@ bun run lint
 
 The packages that depend on `@happyview/oauth-client` use its workspace copy, so build it before running their tests on their own.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, commit messages and releases.
+Merging to `beta` publishes prereleases under npm's `beta` tag, and merging to `main` publishes to `latest`. See [CONTRIBUTING.md](CONTRIBUTING.md) for branches, commit messages and releases.
 
 ## License
 
