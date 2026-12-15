@@ -19,6 +19,10 @@
 # channels up to this one, read out of the package's own release config so
 # their order is stated once rather than restated here.
 #
+# A dependency released earlier in the same run is the exception. Its prepare
+# step has already written the new version into its workspace manifest, and
+# npm can take minutes to show it under any dist-tag, so that version wins.
+#
 # The embedded node scripts are single-quoted so that their template literals
 # reach node rather than the shell; every value they read comes in as argv.
 # shellcheck disable=SC2016
@@ -82,8 +86,23 @@ status=0
 while IFS= read -r dep; do
   [ -n "$dep" ] || continue
 
-  version=""
+  version=$(node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const dep = process.argv[1];
+    for (const dir of fs.readdirSync("packages")) {
+      const manifest = path.join("packages", dir, "package.json");
+      if (!fs.existsSync(manifest)) continue;
+      const pkg = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      if (pkg.name === dep && pkg.version !== "0.0.0-development") console.log(pkg.version);
+    }
+  ' "$dep") || version=""
+  if [ -n "$version" ]; then
+    echo "  $dep -> ^$version (released in this run)"
+  fi
+
   for tag in $chain; do
+    [ -z "$version" ] || break
     candidate=$(npm view "$dep@$tag" version 2>/dev/null | tail -n 1)
     # A version npm declined to print is not one to depend on: it would reach
     # the manifest as an empty range, which resolves to anything.

@@ -1,16 +1,22 @@
 name: Release
 
-run-name: ${{ inputs.release && 'Release' || 'Release dry run' }} ${{ github.ref_name }}
+run-name: ${{ (github.event_name == 'push' || inputs.release) && 'Release' || 'Release dry run' }} ${{ github.ref_name }}
 
-# The only workflow npm trusts to publish these packages. A run releases each
-# package whose commits since its last tag call for a version, oauth-client
-# first, since three of the others depend on it. Unchecked, `release` runs
-# semantic-release with --dry-run and publishes nothing.
+# The only workflow npm trusts to publish these packages. Every push to main or
+# beta releases each package whose commits since its last tag call for a
+# version, oauth-client first, since three of the others depend on it. A
+# dispatch re-runs it; unchecked, `release` runs semantic-release with
+# --dry-run and publishes nothing.
 #
 #   gh workflow run release.yml --ref beta                  # dry run
 #   gh workflow run release.yml --ref beta -f release=true  # publish
+#
+# semantic-release pushes only tags and notes, with the workflow token, so
+# nothing a release pushes starts another one.
 
 on:
+  push:
+    branches: [main, beta]
   workflow_dispatch:
     inputs:
       release:
@@ -72,7 +78,7 @@ jobs:
       - name: Release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          DRY_RUN: ${{ !inputs.release }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.release }}
         run: |
           set -euo pipefail
           args=()

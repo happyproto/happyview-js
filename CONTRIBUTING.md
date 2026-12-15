@@ -14,14 +14,16 @@ Each package releases on its own with [semantic-release](https://semantic-releas
 | `main` | `latest` |
 | `beta` | `beta` (prereleases such as `1.5.0-beta.3`) |
 
-A release runs only when a maintainer dispatches it:
+Merging releases. Every push to `main` or `beta` runs `release.yml`, which builds, typechecks, tests and lints everything, then publishes each package whose commits since its last tag call for a version. A package with nothing to release publishes nothing. Runs on the same branch queue behind each other rather than overlapping.
+
+To re-run a release, or to see what it would publish, dispatch it:
 
 ```bash
 gh workflow run release.yml --ref beta                  # dry run: prints the versions it would publish
 gh workflow run release.yml --ref beta -f release=true  # publish
 ```
 
-The run builds and tests everything, then releases `oauth-client` first, because `oauth-client-browser`, `oauth-client-node` and `lex-agent` depend on it. Before each of those publishes, `scripts/resolve-workspace-deps.sh` replaces its `workspace:*` range with the version published on that channel. Publishing uses npm trusted publishing, so no npm token is stored anywhere.
+A run releases `oauth-client` first, because `oauth-client-browser`, `oauth-client-node` and `lex-agent` depend on it. Before each of those publishes, `scripts/resolve-workspace-deps.sh` replaces its `workspace:*` range with the version that run just published, or else the one published on that channel. Publishing uses npm trusted publishing, so no npm token is stored anywhere.
 
 ## The NSID corpus
 
