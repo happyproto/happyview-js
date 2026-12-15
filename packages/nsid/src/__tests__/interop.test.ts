@@ -32,14 +32,4 @@ describe("atproto interop corpus", () => {
       expect(isValidNsid(nsid)).toBe(false);
     }
   });
-
-  test("the vendored corpus matches the Rust crate's copy byte-for-byte", () => {
-    for (const file of ["nsid_syntax_valid.txt", "nsid_syntax_invalid.txt"]) {
-      const ts = readFileSync(join(import.meta.dir, "../../tests/interop", file));
-      const rs = readFileSync(
-        join(import.meta.dir, "../../../../crates/happyview-nsid/tests/interop", file),
-      );
-      expect(ts.equals(rs)).toBe(true);
-    }
-  });
 });

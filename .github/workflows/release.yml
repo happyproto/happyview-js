@@ -1,0 +1,85 @@
+name: Release
+
+run-name: ${{ inputs.release && 'Release' || 'Release dry run' }} ${{ github.ref_name }}
+
+# The only workflow npm trusts to publish these packages. A run releases each
+# package whose commits since its last tag call for a version, oauth-client
+# first, since three of the others depend on it. Unchecked, `release` runs
+# semantic-release with --dry-run and publishes nothing.
+#
+#   gh workflow run release.yml --ref beta                  # dry run
+#   gh workflow run release.yml --ref beta -f release=true  # publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish to npm. Unchecked, this is a dry run.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # semantic-release reads each tag's channel from a git note, and its own
+      # notes fetch fails silently on a full clone. Without the notes, beta
+      # loses its prerelease counter and restarts from main's tags.
+      - name: Fetch release channel notes
+        run: git fetch --no-tags origin '+refs/notes/*:refs/notes/*'
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Ensure npm supports trusted publishing
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: bun run test
+
+      - name: Lint packages
+        run: bun run lint
+
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ !inputs.release }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = true ]; then args=(--dry-run); fi
+          for pkg in oauth-client oauth-client-browser oauth-client-node lex-agent nsid; do
+            echo "::group::$pkg"
+            bash scripts/resolve-workspace-deps.sh "packages/$pkg"
+            (cd "packages/$pkg" && npx semantic-release "${args[@]}")
+            echo "::endgroup::"
+          done

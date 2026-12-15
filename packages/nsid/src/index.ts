@@ -2,8 +2,8 @@
  * AT Protocol NSID validation.
  *
  * The pattern below is byte-identical to `happyview_nsid::NSID_PATTERN` in
- * `crates/happyview-nsid/src/lib.rs`. Both are pinned by the same vendored
- * interop corpus.
+ * `crates/happyview-nsid/src/lib.rs` in gamesgamesgamesgamesgames/happyview.
+ * Both are pinned by the same vendored interop corpus.
  */
 
 /**
