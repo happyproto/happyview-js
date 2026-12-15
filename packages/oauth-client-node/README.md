@@ -10,6 +10,8 @@ Built on top of [`@happyview/oauth-client`](https://www.npmjs.com/package/@happy
 npm install @happyview/oauth-client-node
 ```
 
+It needs `@happyview/oauth-client` 1.5.0 or later. If your lockfile pins an older one, upgrade it too.
+
 ## Usage
 
 ### Setup
