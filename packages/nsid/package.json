@@ -5,10 +5,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gamesgamesgamesgamesgames/happyview.git",
+    "url": "git+https://github.com/happyproto/happyview-js.git",
     "directory": "packages/nsid"
   },
-  "bugs": "https://github.com/gamesgamesgamesgamesgames/happyview/issues",
+  "bugs": "https://github.com/happyproto/happyview-js/issues",
   "homepage": "https://happyview.dev",
   "publishConfig": {
     "access": "public"
