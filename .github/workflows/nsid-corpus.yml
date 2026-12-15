@@ -1,0 +1,30 @@
+name: nsid corpus
+
+on:
+  schedule:
+    - cron: "41 14 * * 1"
+  pull_request:
+    paths:
+      - "packages/nsid/tests/interop/**"
+      - "scripts/check-nsid-corpus.sh"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: HappyView branch or commit to compare against
+        type: string
+        default: beta
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          REF: ${{ inputs.ref || 'beta' }}
+        run: bash scripts/check-nsid-corpus.sh "$REF"

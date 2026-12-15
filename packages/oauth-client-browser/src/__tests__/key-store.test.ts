@@ -34,7 +34,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function fetchFor() {
+function fetchFor({ ticketPins = true }: { ticketPins?: boolean } = {}) {
   return mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     const json = (body: unknown, status = 200) =>
@@ -59,6 +59,7 @@ function fetchFor() {
     if (url.includes("/oauth/token")) return json({ access_token: "at", scope: "atproto", iss: "https://pds.example.com" });
     if (url.includes("/oauth/sessions") && init?.method === "POST") {
       const sent = JSON.parse(String(init.body));
+      if (!ticketPins) return json({ session_id: "s", did: DID, scopes: ["atproto"] }, 201);
       return json({ session_id: "s", did: DID, ...(sent.ticket_key_proof ? { ticket_pin: "refused" } : {}) }, 201);
     }
     throw new Error(`unexpected fetch: ${url}`);
@@ -244,5 +245,25 @@ describe("sign-in with a key store", () => {
       );
       expect(JSON.parse(register[1].body)).not.toHaveProperty("ticket_key_proof");
     }
+  });
+
+  test("an instance that knows no ticket pins (v2) completes the sign-in and reports no pin", async () => {
+    const keys = new MemoryKeyStore();
+    const fetchFn = fetchFor({ ticketPins: false });
+    const c = new HappyViewBrowserClient({
+      instanceUrl: "https://happyview.example.com",
+      clientId: "https://example.com/client-metadata.json",
+      clientKey: "hvc_test",
+      storage: new LocalStorageAdapter(),
+      keyStore: keys,
+      fetch: fetchFn as unknown as typeof fetch,
+      ticketKeyProof: async () => "the.ticket.proof",
+    });
+    const { state } = await c.prepareLogin(DID);
+    const session = await c.callback(`?code=c&state=${state}`);
+    expect(session.did).toBe(DID);
+    expect(session.ticketPin).toBeUndefined();
+    const restored = await client(keys, fetchFn as unknown as typeof fetch).restore(DID);
+    expect(restored?.did).toBe(DID);
   });
 });

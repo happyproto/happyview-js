@@ -5,10 +5,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/gamesgamesgamesgamesgames/happyview.git",
+    "url": "git+https://github.com/happyproto/happyview-js.git",
     "directory": "packages/oauth-client-browser"
   },
-  "bugs": "https://github.com/gamesgamesgamesgamesgames/happyview/issues",
+  "bugs": "https://github.com/happyproto/happyview-js/issues",
   "homepage": "https://happyview.dev",
   "publishConfig": {
     "access": "public"
@@ -16,9 +16,14 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "main": "./dist/index.cjs",
@@ -30,7 +35,8 @@
   "scripts": {
     "build": "tsup",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "publint --strict && attw --pack ."
   },
   "dependencies": {
     "@happyview/oauth-client": "workspace:*",
