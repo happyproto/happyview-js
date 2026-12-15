@@ -1,6 +1,6 @@
 name: Release
 
-run-name: ${{ inputs.release && 'Release' || 'Release dry run' }} ${{ github.ref_name }}
+run-name: ${{ (github.event_name == 'push' || inputs.release) && 'Release' || 'Release dry run' }} ${{ github.ref_name }}
 
 # The only workflow npm trusts to publish these packages. Every push to main or
 # beta releases each package whose commits since its last tag call for a
