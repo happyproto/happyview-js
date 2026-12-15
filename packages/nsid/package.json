@@ -35,7 +35,8 @@
   "scripts": {
     "build": "tsup",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "publint --strict && attw --pack ."
   },
   "devDependencies": {
     "@semantic-release/commit-analyzer": "^13.0.1",
