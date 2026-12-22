@@ -54,12 +54,14 @@ interface PendingAuthState {
   did: string;
   provisionId: string;
   rawJwk: JsonWebKey;
-  provisionPkceVerifier: string;
+  provisionPkceVerifier?: string;
   authPkceVerifier: string;
   pdsUrl: string;
   tokenEndpoint: string;
   state: string;
   issuer: string;
+  confidential?: boolean;
+  signingKid?: string;
   authUrl?: string;
 }
 
@@ -119,8 +121,19 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
 
     const scopes = options?.scope ?? options?.scopes ?? this.scopes;
 
-    const { provisionId, rawJwk, pkceVerifier: provisionPkceVerifier } =
-      await this.provisionDpopKey();
+    const {
+      provisionId,
+      rawJwk,
+      pkceVerifier: provisionPkceVerifier,
+      confidential,
+    } = await this.provisionDpopKey();
+
+    const parEndpoint = authMeta.pushed_authorization_request_endpoint;
+    if (confidential && !parEndpoint) {
+      throw new ResolutionError(
+        `${authMeta.issuer} has no PAR endpoint to send a confidential client's assertion to`,
+      );
+    }
 
     const authPkceVerifier = generatePkceVerifier();
     const authPkceChallenge = await computePkceChallenge(authPkceVerifier);
@@ -131,12 +144,13 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
       did,
       provisionId,
       rawJwk,
-      provisionPkceVerifier: provisionPkceVerifier!,
+      provisionPkceVerifier,
       authPkceVerifier,
       pdsUrl,
       tokenEndpoint: authMeta.token_endpoint,
       state,
       issuer: authMeta.issuer,
+      confidential,
     };
     await this.storage.set(
       `pending-auth:${state}`,
@@ -175,7 +189,6 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
     if (options?.claims) authParams.set("claims", JSON.stringify(options.claims));
     if (options?.authorization_details) authParams.set("authorization_details", JSON.stringify(options.authorization_details));
 
-    const parEndpoint = authMeta.pushed_authorization_request_endpoint;
     if (parEndpoint) {
       const signProof =
         authParams.get("dpop_jkt") === provisionedJkt
@@ -191,10 +204,24 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
         };
         if (signProof) headers.dpop = await signProof(dpopNonce);
 
+        const parBody = new URLSearchParams(authParams);
+        if (confidential) {
+          const { clientAssertion, clientAssertionType, kid } =
+            await this.assertClient(
+              authMeta.issuer,
+              provisionId,
+              provisionPkceVerifier,
+              pendingState.signingKid,
+            );
+          pendingState.signingKid = kid;
+          parBody.set("client_assertion", clientAssertion);
+          parBody.set("client_assertion_type", clientAssertionType);
+        }
+
         parResp = await this._fetch(parEndpoint, {
           method: "POST",
           headers,
-          body: authParams,
+          body: parBody,
         });
 
         if (!parResp.ok && attempt === 0 && signProof) {
@@ -292,19 +319,33 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
       for (let attempt = 0; attempt < 2; attempt++) {
         const proof = await signProof(dpopNonce);
 
+        const requestBody = new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+          client_id: this.clientId,
+          code_verifier: pending.authPkceVerifier,
+        });
+
+        if (pending.confidential) {
+          const { clientAssertion, clientAssertionType } =
+            await this.assertClient(
+              pending.issuer,
+              pending.provisionId,
+              pending.provisionPkceVerifier,
+              pending.signingKid,
+            );
+          requestBody.set("client_assertion", clientAssertion);
+          requestBody.set("client_assertion_type", clientAssertionType);
+        }
+
         tokenResp = await this._fetch(pending.tokenEndpoint, {
           method: "POST",
           headers: {
             "content-type": "application/x-www-form-urlencoded",
             dpop: proof,
           },
-          body: new URLSearchParams({
-            grant_type: "authorization_code",
-            code,
-            redirect_uri: redirectUri,
-            client_id: this.clientId,
-            code_verifier: pending.authPkceVerifier,
-          }),
+          body: requestBody,
         });
 
         if (!tokenResp.ok && attempt === 0) {
@@ -390,6 +431,22 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
       await this.storage.delete(`pending-auth:${state}`);
       await this.storage.delete(urlKey);
     }
+  }
+
+  // Without a secret, the mint is authenticated by the provision and its PKCE verifier.
+  private assertClient(
+    issuer: string,
+    provisionId: string,
+    provisionPkceVerifier: string | undefined,
+    kid: string | undefined,
+  ) {
+    return this.getClientAssertion(
+      issuer,
+      provisionPkceVerifier
+        ? { provisionId, pkceVerifier: provisionPkceVerifier }
+        : undefined,
+      kid,
+    );
   }
 
   private async fetchAuthServerMetadata(
