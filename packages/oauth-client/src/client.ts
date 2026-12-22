@@ -144,12 +144,14 @@ export class HappyViewOAuthClient {
 
   /**
    * Mint a `private_key_jwt` client assertion for the OAuth flow against a
-   * user's PDS.
+   * user's PDS. Pass the `kid` an earlier mint returned to keep signing with
+   * the same key.
    */
   async getClientAssertion(
     issuer: string,
     publicAuth?: { provisionId: string; pkceVerifier: string },
-  ): Promise<{ clientAssertion: string; clientAssertionType: string }> {
+    kid?: string,
+  ): Promise<{ clientAssertion: string; clientAssertionType: string; kid?: string }> {
     const headers: Record<string, string> = {
       "content-type": "application/json",
       "x-client-key": this.clientKey,
@@ -162,6 +164,9 @@ export class HappyViewOAuthClient {
     if (publicAuth) {
       body.provision_id = publicAuth.provisionId;
       body.pkce_verifier = publicAuth.pkceVerifier;
+    }
+    if (kid) {
+      body.kid = kid;
     }
 
     const resp = await this._fetch(
@@ -186,6 +191,7 @@ export class HappyViewOAuthClient {
     return {
       clientAssertion: data.client_assertion,
       clientAssertionType: data.client_assertion_type,
+      kid: data.kid,
     };
   }
 
@@ -215,6 +221,9 @@ export class HappyViewOAuthClient {
     }
     if (params.ticketKeyProof) {
       body.ticket_key_proof = params.ticketKeyProof;
+    }
+    if (params.signingKid) {
+      body.signing_kid = params.signingKid;
     }
 
     const resp = await this._fetch(`${this.instanceUrl}/oauth/sessions`, {

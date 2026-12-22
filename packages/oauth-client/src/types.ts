@@ -67,6 +67,8 @@ export interface RegisterSessionParams {
    * sign-in can then name that key, and only that one.
    */
   ticketKeyProof?: string;
+  /** The `kid` that signed the token exchange's client assertion. */
+  signingKid?: string;
 }
 
 /** The `lxm` of the key proof that pins a key to a sign-in. */
@@ -138,4 +140,5 @@ export interface ClientAssertionResponse {
   client_assertion: string;
   client_assertion_type: string;
   expires_in: number;
+  kid?: string;
 }

@@ -5,6 +5,7 @@ import {
   InvalidStateError,
   MemoryStorage,
   OAuthCallbackError,
+  ResolutionError,
   TokenExchangeError,
   jwkThumbprint,
 } from "@happyview/oauth-client";
@@ -172,6 +173,103 @@ function mockFetchRequiringParDpop(onPar?: (proof: string) => Response | undefin
     }
     return inner(input, init);
   });
+}
+
+const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+function mockFetchForConfidentialFlow(
+  options: { par?: boolean; nonceFirst?: boolean } = {},
+) {
+  const { par = true, nonceFirst = false } = options;
+  const inner = mockFetchForFullFlow();
+  let mints = 0;
+  const challenged = new Set<string>();
+  return mock(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes("/oauth/dpop-keys")) {
+      return new Response(
+        JSON.stringify({
+          provision_id: "hvp_test123",
+          dpop_key: testJwk,
+          confidential: true,
+        }),
+        { status: 201 },
+      );
+    }
+    if (url.includes("/oauth/client-assertion")) {
+      mints++;
+      return new Response(
+        JSON.stringify({
+          client_assertion: `assertion-${mints}`,
+          client_assertion_type: ASSERTION_TYPE,
+          expires_in: 60,
+          kid: "kid-current",
+        }),
+        { status: 200 },
+      );
+    }
+    if (!par && url.includes(".well-known/oauth-authorization-server")) {
+      return new Response(
+        JSON.stringify({
+          issuer: "https://pds.example.com",
+          authorization_endpoint: "https://pds.example.com/oauth/authorize",
+          token_endpoint: "https://pds.example.com/oauth/token",
+        }),
+        { status: 200 },
+      );
+    }
+    const endpoint = ["/oauth/par", "/oauth/token"].find((path) => url.includes(path));
+    if (nonceFirst && endpoint && !challenged.has(endpoint)) {
+      challenged.add(endpoint);
+      return new Response(JSON.stringify({ error: "use_dpop_nonce" }), {
+        status: 400,
+        headers: { "dpop-nonce": "nonce-1" },
+      });
+    }
+    return inner(input, init);
+  });
+}
+
+function callsTo(fetchFn: ReturnType<typeof mock>, path: string) {
+  return fetchFn.mock.calls.filter((call: any[]) => String(call[0]).includes(path));
+}
+
+function formOf(call: any[]) {
+  return (call[1] as RequestInit).body as URLSearchParams;
+}
+
+function jsonOf(call: any[]) {
+  return JSON.parse(String((call[1] as RequestInit).body));
+}
+
+function createConfidentialClient(fetchFn: typeof globalThis.fetch) {
+  storage = new MemoryStorage();
+  return new HappyViewNodeClient({
+    instanceUrl: "https://happyview.example.com",
+    clientId: "https://example.com/oauth-client-metadata.json",
+    clientKey: "hvc_test",
+    clientSecret: "hvs_test_secret",
+    redirectUri: "https://example.com/oauth/callback",
+    storage,
+    fetch: fetchFn,
+  });
+}
+
+async function storePendingAuth(state: string, extra: Record<string, unknown> = {}) {
+  await storage.set(
+    `pending-auth:${state}`,
+    JSON.stringify({
+      did: "did:plc:abcdefghijklmnopqrstuvwx",
+      provisionId: "hvp_test123",
+      rawJwk: testJwk,
+      authPkceVerifier: "auth-verifier",
+      pdsUrl: "https://pds.example.com",
+      tokenEndpoint: "https://pds.example.com/oauth/token",
+      state,
+      issuer: "https://pds.example.com",
+      ...extra,
+    }),
+  );
 }
 
 describe("HappyViewNodeClient", () => {
@@ -436,6 +534,108 @@ describe("HappyViewNodeClient", () => {
     const tokenHeaders = new Headers((tokenCall![1] as RequestInit).headers);
     expect(tokenHeaders.get("dpop")).not.toBeNull();
     expect(tokenHeaders.get("dpop")!.split(".")).toHaveLength(3);
+  });
+
+  test("a confidential client mints a fresh assertion for every PAR and exchange attempt", async () => {
+    const fetchFn = mockFetchForConfidentialFlow({ nonceFirst: true });
+    const client = createConfidentialClient(fetchFn);
+
+    const url = await client.authorize("user.bsky.social", { state: "conf" });
+
+    const pars = callsTo(fetchFn, "/oauth/par");
+    expect(pars.map((call) => formOf(call).get("client_assertion"))).toEqual([
+      "assertion-1",
+      "assertion-2",
+    ]);
+    expect(formOf(pars[1]).get("client_assertion_type")).toBe(ASSERTION_TYPE);
+    expect(url.searchParams.has("client_assertion")).toBe(false);
+
+    const pending = (await storage.get("pending-auth:conf"))!;
+    expect(pending).not.toContain("assertion-");
+    expect(JSON.parse(pending)).toMatchObject({ confidential: true, signingKid: "kid-current" });
+
+    await client.callback(new URLSearchParams({ code: "auth-code", state: "conf" }));
+
+    const tokens = callsTo(fetchFn, "/oauth/token");
+    expect(tokens.map((call) => formOf(call).get("client_assertion"))).toEqual([
+      "assertion-3",
+      "assertion-4",
+    ]);
+
+    const mints = callsTo(fetchFn, "/oauth/client-assertion").map(jsonOf);
+    expect(mints[0]).toEqual({ issuer: "https://pds.example.com" });
+    for (const mint of mints.slice(1)) {
+      expect(mint).toEqual({ issuer: "https://pds.example.com", kid: "kid-current" });
+    }
+
+    const [register] = fetchFn.mock.calls.filter(
+      (call: any[]) =>
+        String(call[0]).includes("/oauth/sessions") &&
+        (call[1] as RequestInit).method === "POST",
+    );
+    expect(jsonOf(register!).signing_kid).toBe("kid-current");
+  });
+
+  test("a public client proves its provision when minting the assertion", async () => {
+    const fetchFn = mockFetchForConfidentialFlow();
+    const client = createClient(fetchFn);
+
+    await client.authorize("user.bsky.social");
+
+    const [mint] = callsTo(fetchFn, "/oauth/client-assertion");
+    const body = jsonOf(mint!);
+    expect(body.provision_id).toBe("hvp_test123");
+    expect(typeof body.pkce_verifier).toBe("string");
+  });
+
+  test("authorize sends no assertion when the client is not confidential", async () => {
+    const fetchFn = mockFetchForFullFlow();
+    const client = createClient(fetchFn);
+
+    await client.authorize("user.bsky.social");
+
+    expect(callsTo(fetchFn, "/oauth/client-assertion")).toHaveLength(0);
+    const [par] = callsTo(fetchFn, "/oauth/par");
+    expect(formOf(par!).has("client_assertion")).toBe(false);
+  });
+
+  test("a confidential client refuses an authorization server without PAR", async () => {
+    const fetchFn = mockFetchForConfidentialFlow({ par: false });
+    const client = createConfidentialClient(fetchFn);
+
+    await expect(client.authorize("user.bsky.social", { state: "nopar" })).rejects.toThrow(
+      ResolutionError,
+    );
+    expect(callsTo(fetchFn, "/oauth/client-assertion")).toHaveLength(0);
+    expect(await storage.get("pending-auth:nopar")).toBeNull();
+  });
+
+  test("callback mints with the issuer alone on the secret path", async () => {
+    const fetchFn = mockFetchForConfidentialFlow();
+    const client = createConfidentialClient(fetchFn);
+    await storePendingAuth("secret", { confidential: true });
+
+    await client.callback(new URLSearchParams({ code: "auth-code", state: "secret" }));
+
+    const [mint] = callsTo(fetchFn, "/oauth/client-assertion");
+    expect(new Headers((mint![1] as RequestInit).headers).get("x-client-secret")).toBe(
+      "hvs_test_secret",
+    );
+    expect(jsonOf(mint!)).toEqual({ issuer: "https://pds.example.com" });
+    const [token] = callsTo(fetchFn, "/oauth/token");
+    expect(formOf(token!).get("client_assertion")).toBe("assertion-1");
+  });
+
+  test("callback sends no assertion when the client is not confidential", async () => {
+    const fetchFn = mockFetchForConfidentialFlow();
+    const client = createClient(fetchFn);
+    await storePendingAuth("public");
+
+    await client.callback(new URLSearchParams({ code: "auth-code", state: "public" }));
+
+    expect(callsTo(fetchFn, "/oauth/client-assertion")).toHaveLength(0);
+    const [token] = callsTo(fetchFn, "/oauth/token");
+    expect(formOf(token!).has("client_assertion")).toBe(false);
   });
 
   test("callback accepts redirect_uri override", async () => {

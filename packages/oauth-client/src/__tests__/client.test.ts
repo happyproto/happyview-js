@@ -221,6 +221,34 @@ describe("HappyViewOAuthClient", () => {
       );
     });
 
+    test("returns the signing kid and sends one back when pinned", async () => {
+      const { fetchFn, calls } = createMockFetch([
+        {
+          status: 200,
+          body: {
+            client_assertion: "a.b.c",
+            client_assertion_type:
+              "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            expires_in: 60,
+            kid: "kid-1",
+          },
+        },
+      ]);
+
+      const client = createClient({ fetchFn, clientSecret: "hvs_sec" });
+      const result = await client.getClientAssertion(
+        "https://pds.example.com",
+        undefined,
+        "kid-1",
+      );
+
+      expect(JSON.parse(calls[0].init.body as string)).toEqual({
+        issuer: "https://pds.example.com",
+        kid: "kid-1",
+      });
+      expect(result.kid).toBe("kid-1");
+    });
+
     test("omits x-client-secret for a public client", async () => {
       const { fetchFn, calls } = createMockFetch([
         {
@@ -284,6 +312,28 @@ describe("HappyViewOAuthClient", () => {
         "https://happyview.example.com/oauth/sessions",
       );
       expect(session.did).toBe("did:plc:testuser");
+    });
+
+    test("sends the signing kid the token exchange used", async () => {
+      const testJwk = await generateTestJwk();
+      const { fetchFn, calls } = createMockFetch([
+        {
+          status: 201,
+          body: { session_id: "sess_123", did: "did:plc:testuser" },
+        },
+      ]);
+
+      const client = createClient({ fetchFn, clientSecret: "hvs_sec" });
+      await client.registerSession({
+        provisionId: "hvp_abc",
+        did: "did:plc:testuser",
+        accessToken: "at_token",
+        scopes: "atproto",
+        dpopKey: testJwk,
+        signingKid: "kid-1",
+      });
+
+      expect(JSON.parse(calls[0].init.body as string).signing_kid).toBe("kid-1");
     });
 
     test("persists session and last active DID to storage", async () => {
