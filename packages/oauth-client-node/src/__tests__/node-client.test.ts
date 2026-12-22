@@ -567,6 +567,13 @@ describe("HappyViewNodeClient", () => {
     for (const mint of mints.slice(1)) {
       expect(mint).toEqual({ issuer: "https://pds.example.com", kid: "kid-current" });
     }
+
+    const [register] = fetchFn.mock.calls.filter(
+      (call: any[]) =>
+        String(call[0]).includes("/oauth/sessions") &&
+        (call[1] as RequestInit).method === "POST",
+    );
+    expect(jsonOf(register!).signing_kid).toBe("kid-current");
   });
 
   test("a public client proves its provision when minting the assertion", async () => {

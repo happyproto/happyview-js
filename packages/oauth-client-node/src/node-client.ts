@@ -394,6 +394,7 @@ export class HappyViewNodeClient extends HappyViewOAuthClient {
         pdsUrl: pending.pdsUrl,
         issuer: tokens.iss ?? pending.issuer,
         dpopKey: pending.rawJwk,
+        signingKid: pending.signingKid,
       });
 
       await this.storage.delete(`pending-auth:${state}`);
