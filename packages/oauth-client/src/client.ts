@@ -222,6 +222,9 @@ export class HappyViewOAuthClient {
     if (params.ticketKeyProof) {
       body.ticket_key_proof = params.ticketKeyProof;
     }
+    if (params.signingKid) {
+      body.signing_kid = params.signingKid;
+    }
 
     const resp = await this._fetch(`${this.instanceUrl}/oauth/sessions`, {
       method: "POST",

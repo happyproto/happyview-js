@@ -314,6 +314,28 @@ describe("HappyViewOAuthClient", () => {
       expect(session.did).toBe("did:plc:testuser");
     });
 
+    test("sends the signing kid the token exchange used", async () => {
+      const testJwk = await generateTestJwk();
+      const { fetchFn, calls } = createMockFetch([
+        {
+          status: 201,
+          body: { session_id: "sess_123", did: "did:plc:testuser" },
+        },
+      ]);
+
+      const client = createClient({ fetchFn, clientSecret: "hvs_sec" });
+      await client.registerSession({
+        provisionId: "hvp_abc",
+        did: "did:plc:testuser",
+        accessToken: "at_token",
+        scopes: "atproto",
+        dpopKey: testJwk,
+        signingKid: "kid-1",
+      });
+
+      expect(JSON.parse(calls[0].init.body as string).signing_kid).toBe("kid-1");
+    });
+
     test("persists session and last active DID to storage", async () => {
       const testJwk = await generateTestJwk();
       const { fetchFn } = createMockFetch([
