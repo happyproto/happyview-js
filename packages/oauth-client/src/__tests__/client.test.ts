@@ -221,6 +221,34 @@ describe("HappyViewOAuthClient", () => {
       );
     });
 
+    test("returns the signing kid and sends one back when pinned", async () => {
+      const { fetchFn, calls } = createMockFetch([
+        {
+          status: 200,
+          body: {
+            client_assertion: "a.b.c",
+            client_assertion_type:
+              "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            expires_in: 60,
+            kid: "kid-1",
+          },
+        },
+      ]);
+
+      const client = createClient({ fetchFn, clientSecret: "hvs_sec" });
+      const result = await client.getClientAssertion(
+        "https://pds.example.com",
+        undefined,
+        "kid-1",
+      );
+
+      expect(JSON.parse(calls[0].init.body as string)).toEqual({
+        issuer: "https://pds.example.com",
+        kid: "kid-1",
+      });
+      expect(result.kid).toBe("kid-1");
+    });
+
     test("omits x-client-secret for a public client", async () => {
       const { fetchFn, calls } = createMockFetch([
         {
